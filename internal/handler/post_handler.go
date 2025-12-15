@@ -2,7 +2,11 @@ package handler
 
 import (
 	"app_chat/internal/service"
+	"app_chat/internal/model"
 	"net/http"
+	"encoding/json"
+	"strconv"
+	"strings"
 )
 
 type PostHandler struct {
@@ -27,7 +31,30 @@ func (h *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 	// 4. Создать пост через postService.Create
 	// 5. Вернуть созданный пост как JSON (201 Created)
 
-	http.Error(w, "Not implemented", http.StatusNotImplemented)
+	if r.Method != http.MethodPost {
+		writeError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	userID, ok := getUserIDFromContext(r.Context())      // r.Context().Value("userID").(int)
+	if !ok {
+		writeError(w, "Пользователь не авторизован", http.StatusUnauthorized)
+		return
+	}
+
+	var reg model.PostCreateRequest
+	if err := json.NewDecoder(r.Body).Decode(&reg); err != nil {
+		writeError(w, "Неверный формат данных: " + err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	post, err := h.postService.Create(r.Context(), userID, &reg)
+	if err != nil {
+		writePostError(err, w)
+		return
+	}
+
+	writeOK(w, post, http.StatusCreated)
 }
 
 // GetByID возвращает пост по ID
@@ -42,7 +69,57 @@ func (h *PostHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	// 4. Обработать ошибки (ErrPostNotFound -> 404)
 	// 5. Вернуть пост как JSON (200 OK)
 
-	http.Error(w, "Not implemented", http.StatusNotImplemented)
+	if r.Method != http.MethodGet {
+		writeError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	id, ok := getQueryInt(r, "id")
+	if !ok {
+		writeError(w, "Неверный формат данных", http.StatusBadRequest)
+		return
+	}
+
+	post, err := h.postService.GetByID(r.Context(), id)
+	if err != nil {
+		writePostError(err, w)
+		return
+	}
+
+	writeOK(w, post, http.StatusOK)
+}
+
+func writePostError(err error, w http.ResponseWriter) {
+
+	if err == service.ErrForbidden {
+		writeError(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	if err == service.ErrPostNotFound {
+		writeError(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if err == service.ErrUnauthorized {
+		writeError(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
+
+	writeError(w, err.Error(), http.StatusInternalServerError)
+}
+
+func getQueryInt(r *http.Request, name string) (int, bool) {
+	var value int
+	var err error
+	var strValue = ""
+
+	if strValue = r.URL.Query().Get(name); strValue != "" {
+		value, err = strconv.Atoi(strValue)
+	}
+	if (strValue != "") && (err == nil) {
+		return value, true
+	} else {
+		return value, false
+	}
 }
 
 // GetAll возвращает список постов с пагинацией
@@ -57,7 +134,44 @@ func (h *PostHandler) GetAll(w http.ResponseWriter, r *http.Request) {
 	// 4. Создать ответ с метаданными пагинации
 	// 5. Вернуть список постов как JSON (200 OK)
 
-	http.Error(w, "Not implemented", http.StatusNotImplemented)
+	if r.Method != http.MethodGet {
+		writeError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	limit, ok := getQueryInt(r, "limit")
+	if !ok {
+		writeError(w, "Неверный формат данных", http.StatusBadRequest)
+		return
+	}
+	offset, ok := getQueryInt(r, "offset")
+	if !ok {
+		writeError(w, "Неверный формат данных", http.StatusBadRequest)
+		return
+	}
+
+	posts, count, err := h.postService.GetAll(r.Context(), limit, offset)
+	if err != nil {
+		writePostError(err, w)
+		return
+	}
+
+
+	type DataPost struct {
+		Limit 	int 			`json:"limit"`
+		Offset 	int 			`json:"offset"`
+		Count 	int 			`json:"count"`
+		Posts 	[]*model.Post 	`json:"posts"`
+	}	
+
+	data := DataPost{
+		Limit: limit,
+		Offset: offset,
+		Count: count,
+		Posts: posts,
+	}
+
+	writeOK(w, data, http.StatusOK)
 }
 
 // Update обновляет пост
@@ -74,7 +188,31 @@ func (h *PostHandler) Update(w http.ResponseWriter, r *http.Request) {
 	// 6. Обработать ошибки (404 для не найден, 403 для чужого поста)
 	// 7. Вернуть обновленный пост как JSON (200 OK)
 
-	http.Error(w, "Not implemented", http.StatusNotImplemented)
+	if r.Method != http.MethodPut {
+		writeError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	userID, ok := getUserIDFromContext(r.Context())
+	if !ok {
+		writeError(w, "В контексте нет ID пользователя - userID", http.StatusUnauthorized)
+		return
+	}
+	postID, ok := getPathInt(r.URL.Path)
+
+	var reg model.PostUpdateRequest
+	if err := json.NewDecoder(r.Body).Decode(&reg); err != nil {
+		writeError(w, "Неверный формат данных: " + err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	post, err := h.postService.Update(r.Context(), postID, userID, &reg)
+	if err != nil {
+		writePostError(err, w)
+		return
+	}
+
+	writeOK(w, post, http.StatusOK)
 }
 
 // Delete удаляет пост
@@ -90,7 +228,30 @@ func (h *PostHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	// 5. Обработать ошибки (404 для не найден, 403 для чужого поста)
 	// 6. Вернуть 204 No Content при успехе
 
-	http.Error(w, "Not implemented", http.StatusNotImplemented)
+	if r.Method != http.MethodDelete {
+		writeError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	userID, ok := getUserIDFromContext(r.Context())
+	if !ok {
+		writeError(w, "В контексте нет ID пользователя - userID", http.StatusUnauthorized)
+		return
+	}
+
+	postID, ok := getPathInt(r.URL.Path)
+	if !ok {
+		writeError(w, "Не удалось определить ID поста из URL - " + r.URL.Path, http.StatusBadRequest)
+		return
+	}
+
+	err := h.postService.Delete(r.Context(), postID, userID)
+	if err != nil {
+		writePostError(err, w)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)	
 }
 
 // GetByAuthor возвращает посты конкретного автора
@@ -106,7 +267,49 @@ func (h *PostHandler) GetByAuthor(w http.ResponseWriter, r *http.Request) {
 	// 5. Создать ответ с метаданными и списком постов
 	// 6. Вернуть как JSON (200 OK)
 
-	http.Error(w, "Not implemented", http.StatusNotImplemented)
+	if r.Method != http.MethodGet {
+		writeError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	authorID, ok := getPathInt(r.URL.Path)
+	if !ok {
+		writeError(w, "Не удалось определить ID автора из URL - " + r.URL.Path, http.StatusBadRequest)
+		return
+	}
+
+	limit, ok := getQueryInt(r, "limit")
+	if !ok {
+		writeError(w, "Неверный формат данных", http.StatusBadRequest)
+		return
+	}
+	offset, ok := getQueryInt(r, "offset")
+	if !ok {
+		writeError(w, "Неверный формат данных", http.StatusBadRequest)
+		return
+	}
+
+	posts, count, err := h.postService.GetByAuthor(r.Context(), authorID, limit, offset)
+	if err != nil {
+		writePostError(err, w)
+		return
+	}
+
+	type DataPost struct {
+		Limit 	int 			`json:"limit"`
+		Offset 	int 			`json:"offset"`
+		Count 	int 			`json:"count"`
+		Posts 	[]*model.Post 	`json:"posts"`
+	}	
+
+	data := DataPost{
+		Limit: limit,
+		Offset: offset,
+		Count: count,
+		Posts: posts,
+	}
+
+	writeOK(w, data, http.StatusOK)
 }
 
 // extractIDFromPath извлекает ID из пути URL
@@ -115,5 +318,28 @@ func extractIDFromPath(path, prefix string) string {
 	// Пример: path = "/api/posts/123", prefix = "/api/posts/"
 	// Должен вернуть "123"
 
-	return ""
+	return path[len(prefix):]
+}
+
+func getPathInt(path string) (int, bool) {
+	var value int
+	var res   bool = false
+
+	var err error
+	var strValue string
+
+	index := strings.LastIndex(path, "/")
+	if index > -1 {
+		path = path[0:index]
+
+		index := strings.LastIndex(path, "/")
+		if index > -1 {
+			strValue = path[index + 1:]
+
+			value, err = strconv.Atoi(strValue)
+			res = (err != nil)
+		}
+	}
+
+	return value, res
 }

@@ -1,17 +1,20 @@
 package handler
 
 import (
-	"app_chat/internal/service"
 	"context"
 	"net/http"
 	"encoding/json"
-	"time"
 	"app_chat/internal/model"
 	"app_chat/internal/repository"
+	"app_chat/internal/service"
 )
 
 type AuthHandler struct {
 	userService *service.UserService
+}
+
+type ErrorResponse struct {
+	Message string    `json:"message"`
 }
 
 func NewAuthHandler(userService *service.UserService) *AuthHandler {
@@ -31,32 +34,28 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	// 4. Обработать ошибки (ErrUserAlreadyExists -> 409 Conflict)
 	// 5. Вернуть JSON ответ с токеном (201 Created)
 	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		writeError(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
 	var reg model.UserCreateRequest
 	if err := json.NewDecoder(r.Body).Decode(&reg); err != nil {
-		http.Error(w, "Неверный формат данных: " + err.Error(), http.StatusBadRequest)
+		writeError(w, "Неверный формат данных: " + err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	// Создаём контекст на 1 минуту
-	ctx, cancel := context.WithTimeout(context.Background(), 1 * time.Minute)
-	defer cancel()
-
-	token, err := h.userService.Register(ctx, &reg)
+	token, err := h.userService.Register(r.Context(), &reg)
 	if err != nil {
 		if err == repository.ErrUserExists {
-			http.Error(w, err.Error(), http.StatusConflict)
+			writeError(w, err.Error(), http.StatusConflict)
 			return
 		}
 
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	
+	writeOK(w, token, http.StatusCreated)
 }
 
 // Login обрабатывает запрос на вход пользователя
@@ -69,8 +68,29 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	// 3. Вызвать userService.Login
 	// 4. Обработать ошибки (ErrInvalidCredentials -> 401 Unauthorized)
 	// 5. Вернуть JSON ответ с токеном (200 OK)
+	if r.Method != http.MethodPost {
+		writeError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 
-	http.Error(w, "Not implemented", http.StatusNotImplemented)
+	var reg model.UserLoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&reg); err != nil {
+		writeError(w, "Неверный формат данных: " + err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	token, err := h.userService.Login(r.Context(), &reg)
+	if err != nil {
+		if err == service.ErrInvalidCredentials {
+			writeError(w, err.Error(), http.StatusUnauthorized)
+			return
+		}
+
+		writeError(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	writeOK(w, token, http.StatusOK)
 }
 
 // GetProfile возвращает профиль текущего пользователя (опционально)
@@ -86,14 +106,26 @@ func (h *AuthHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 func writeError(w http.ResponseWriter, message string, statusCode int) {
 	// TODO: Реализовать отправку ошибки в формате JSON
 	// Создать структуру ErrorResponse и отправить как JSON
+	// http.Error(w, message, statusCode)
 
-	http.Error(w, message, statusCode)
+	err := ErrorResponse{Message: message}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(statusCode)
+	json.NewEncoder(w).Encode(err)
 }
+
+func writeOK(w http.ResponseWriter, object any, statusCode int) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(statusCode)
+	json.NewEncoder(w).Encode(object)	
+}
+
 
 // getUserIDFromContext извлекает ID пользователя из контекста
 func getUserIDFromContext(ctx context.Context) (int, bool) {
 	// TODO: Извлечь userID из контекста
 	// Ключ устанавливается в auth middleware
-
-	return 0, false
+	claims, ok := ctx.Value("userID").(int)
+	return claims, ok
 }

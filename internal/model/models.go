@@ -66,6 +66,12 @@ type CommentCreateRequest struct {
 	Content string `json:"content" validate:"required,min=1,max=1000"`
 }
 
+type CommentUpdateRequest struct {
+	ID      int    `json:"id" validate:"required"` // добавил
+	PostID  int    `json:"post_id" validate:"required"` // добавил
+	Content string `json:"content" validate:"required,min=1,max=1000"`
+}
+
 // TODO: Добавить следующие структуры и методы:
 
 // UserResponse - структура для ответа с данными пользователя (без пароля)
