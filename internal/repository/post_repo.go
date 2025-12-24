@@ -82,6 +82,35 @@ func (r *PostRepo) GetByID(ctx context.Context, id int) (*model.Post, error) {
 	return &post, nil
 }
 
+func (r *PostRepo) GetByAuthor(ctx context.Context, userID, limit, offset int) ([]*model.Post, error) {
+	query := `
+		SELECT id, title, content, author_id, created_at, updated_at
+		FROM posts
+		WHERE author_id = $1
+		ORDER BY created_at DESC
+		LIMIT $2 OFFSET $3
+	`
+	rows, err := r.db.QueryContext(ctx, query, userID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	// TODO: Итерировать по результатам
+	var posts []*model.Post
+	for rows.Next() {
+	    var post model.Post
+
+	    err := rows.Scan(&post.ID, &post.Title, &post.Content, &post.AuthorID, &post.CreatedAt, &post.UpdatedAt)
+		if err != nil {
+			return nil, err
+		}
+	    posts = append(posts, &post)
+	}
+
+	return posts, nil
+}
+
 // GetAll получает все посты с пагинацией
 func (r *PostRepo) GetAll(ctx context.Context, limit, offset int) ([]*model.Post, error) {
 	// TODO: Реализовать получение всех постов с пагинацией
@@ -123,6 +152,18 @@ func (r *PostRepo) GetAll(ctx context.Context, limit, offset int) ([]*model.Post
 	}
 
 	return posts, nil
+}
+
+func (r *PostRepo) GetByAuthorTotalCount(ctx context.Context, userID int) (int, error) {
+	// TODO: Реализовать подсчет общего количества постов
+	// HINT: Используйте SELECT COUNT(*) FROM posts
+
+	query := `SELECT COUNT(*) FROM posts WHERE author_id = $1`
+
+	var count int
+	err := r.db.QueryRowContext(ctx, query, userID).Scan(&count)
+
+	return count, err
 }
 
 // GetTotalCount получает общее количество постов

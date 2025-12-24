@@ -54,6 +54,8 @@ type PostRepository interface {
 	Exists(ctx context.Context, id int) (bool, error)
 
 	// TODO: Добавить методы для получения постов конкретного автора
+	GetByAuthor(ctx context.Context, userID, limit, offset int) ([]*model.Post, error)
+	GetByAuthorTotalCount(ctx context.Context, userID int) (int, error) 	
 }
 
 // CommentRepository определяет интерфейс для работы с комментариями
@@ -71,6 +73,8 @@ type CommentRepository interface {
 	GetCountByPostID(ctx context.Context, postID int) (int, error)
 
 	// TODO: Реализовать методы Update и Delete при необходимости
+	Update(ctx context.Context, comment *model.Comment) error
+	Delete(ctx context.Context, id int) error
 }
 
 // TODO: При реализации репозиториев учитывайте следующее:

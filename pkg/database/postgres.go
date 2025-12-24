@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"fmt"
+	"os"
 
 	_ "github.com/lib/pq"
 )
@@ -26,7 +27,7 @@ func NewPostgresDB(cfg Config) (*sql.DB, error) {
 	// 3. Проверить соединение методом Ping()
 	// 4. Настроить пул соединений (SetMaxOpenConns, SetMaxIdleConns)
 	// 5. Вернуть подключение или ошибку
-	connStr := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
+	connStr := fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
 		cfg.Host,
 		cfg.Port,
 		cfg.User,
@@ -52,7 +53,10 @@ func NewPostgresDB(cfg Config) (*sql.DB, error) {
 func Migrate(db *sql.DB) error {
 
 	// Считываем скрипт из 001_init_schema.sql
-	sql := ""
+	sql, err := os.ReadFile("../../migrations/001_init_schema.sql")
+	if err != nil {
+		return err
+	}
 
 	// Выполняем миграцию в транзакции
 	tx, err := db.Begin()
@@ -61,7 +65,7 @@ func Migrate(db *sql.DB) error {
 	}
 	defer tx.Rollback()
 
-	_, err = tx.Exec(sql)
+	_, err = tx.Exec(string(sql))
 	if err != nil {
 		return fmt.Errorf("Миграция не была выполнена: %s", err.Error())
 	}

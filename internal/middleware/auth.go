@@ -2,8 +2,11 @@ package middleware
 
 import (
 	"app_chat/pkg/auth"
+	"app_chat/internal/handler"
 	"context"
 	"net/http"
+	"strings"
+	"encoding/json"
 )
 
 // contextKey is a custom type for context keys to avoid collisions
@@ -40,9 +43,33 @@ func (m *AuthMiddleware) RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 		// 3. Обработать ошибки валидации (истек, невалидный и т.д.)
 		// 4. Добавить данные пользователя в контекст (UserIDKey, UserEmailKey, UserNameKey)
 		// 5. Передать управление следующему handler
+		authHeader := ""
 
-		// Временная заглушка - удалить после реализации
-		http.Error(w, "Authentication not implemented", http.StatusNotImplemented)
+		// Извлекаем токен из заголовка Authorization
+		authHeader = r.Header.Get("Authorization")
+		if authHeader == "" {
+			http.Error(w, "Authorization header missing", http.StatusUnauthorized)
+		}
+
+		if !strings.HasPrefix(authHeader, "Bearer ") {
+			http.Error(w, "Authorization header missing", http.StatusUnauthorized)
+		}
+
+		// Валидировать токен через jwtManager
+		token := strings.TrimPrefix(authHeader, "Bearer ")
+		claims, err := m.jwtManager.ValidateToken(token)
+		if err != nil {
+			http.Error(w, "Invalid token", http.StatusUnauthorized)
+		}
+
+		// Добавить данные пользователя в контекст (UserIDKey, UserEmailKey, UserNameKey)
+		ctx := context.WithValue(r.Context(), string(UserIDKey), claims.UserID)
+		ctx = context.WithValue(ctx, string(UserEmailKey), claims.Email)
+		ctx = context.WithValue(ctx, string(UserNameKey), claims.Username)
+
+		// Передать управление следующему handler
+		next.ServeHTTP(w, r.WithContext(ctx))
+		// next(w, r.WithContext(ctx))
 	}
 }
 
@@ -57,8 +84,46 @@ func (m *AuthMiddleware) OptionalAuth(next http.HandlerFunc) http.HandlerFunc {
 		// 4. Если токена нет или он невалидный - продолжить как анонимный
 		// 5. В любом случае передать управление следующему handler
 
-		// Временная реализация
-		next(w, r)
+		is_ok := true
+		authHeader := ""
+
+		// Извлекаем токен из заголовка Authorization
+		if is_ok {
+			authHeader = r.Header.Get("Authorization")
+			if authHeader == "" {
+				is_ok = false
+			}
+		}
+
+		if is_ok {
+			if !strings.HasPrefix(authHeader, "Bearer ") {
+				is_ok = false
+			}
+		}
+
+		// Валидировать токен через jwtManager
+		var claims *auth.Claims
+		var err error
+
+		if is_ok {
+			token := strings.TrimPrefix(authHeader, "Bearer ")
+			claims, err = m.jwtManager.ValidateToken(token)
+			if err != nil {
+				is_ok = false
+			}
+		}
+
+		if is_ok {
+			// Добавить данные пользователя в контекст (UserIDKey, UserEmailKey, UserNameKey)
+			ctx := context.WithValue(r.Context(), "UserIDKey", claims.UserID)
+			ctx = context.WithValue(ctx, "UserEmailKey", claims.Email)
+			ctx = context.WithValue(ctx, "UserNameKey", claims.Username)
+
+			// Передать управление следующему handler
+			next(w, r.WithContext(ctx))
+		} else {
+			next(w, r)
+		}
 	}
 }
 
@@ -66,38 +131,50 @@ func (m *AuthMiddleware) OptionalAuth(next http.HandlerFunc) http.HandlerFunc {
 func extractToken(r *http.Request) string {
 	// TODO: Извлечь JWT токен из заголовка Authorization
 	// Формат: "Bearer <token>"
+	token := ""
 
-	return ""
+	authHeader := r.Header.Get("Authorization")
+	if authHeader != "" {
+		if strings.HasPrefix(authHeader, "Bearer ") {
+			token = strings.TrimPrefix(authHeader, "Bearer ")
+		}
+	}
+
+	return token
 }
 
 // GetUserIDFromContext извлекает ID пользователя из контекста
 func GetUserIDFromContext(ctx context.Context) (int, bool) {
 	// TODO: Извлечь userID из контекста (ключ UserIDKey)
-
-	return 0, false
+	user_id, ok := ctx.Value("UserIDKey").(int)
+	return user_id, ok
 }
 
 // GetUserEmailFromContext извлекает email пользователя из контекста
 func GetUserEmailFromContext(ctx context.Context) (string, bool) {
 	// TODO: Извлечь email из контекста (ключ UserEmailKey)
-
-	return "", false
+	email, ok := ctx.Value("UserEmailKey").(string)
+	return email, ok
 }
 
 // GetUsernameFromContext извлекает username из контекста
 func GetUsernameFromContext(ctx context.Context) (string, bool) {
 	// TODO: Извлечь username из контекста (ключ UserNameKey)
-
-	return "", false
+	user_name, ok := ctx.Value("UserNameKey").(string)
+	return user_name, ok
 }
 
 // writeJSONError отправляет ошибку в формате JSON
 func writeJSONError(w http.ResponseWriter, message string, statusCode int) {
 	// TODO: Отправить ошибку в формате JSON
 	// Создать структуру ErrorResponse и отправить как JSON
+	err := handler.ErrorResponse{
+		 Message: message,
+	}
 
-	// Временная реализация
-	http.Error(w, message, statusCode)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(statusCode)
+	json.NewEncoder(w).Encode(err)
 }
 
 // Вспомогательные функции для упрощения использования middleware
@@ -106,6 +183,9 @@ func writeJSONError(w http.ResponseWriter, message string, statusCode int) {
 func Chain(handler http.HandlerFunc, middlewares ...func(http.HandlerFunc) http.HandlerFunc) http.HandlerFunc {
 	// TODO: Реализовать объединение middleware в цепочку
 	// Применить их в правильном порядке
+	for _, f := range middlewares {
+		handler = f(handler)
+	}
 
 	return handler
 }

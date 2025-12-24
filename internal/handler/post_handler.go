@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"encoding/json"
 	"strconv"
-	"strings"
+	"github.com/go-chi/chi/v5"
 )
 
 type PostHandler struct {
@@ -36,7 +36,7 @@ func (h *PostHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, ok := getUserIDFromContext(r.Context())      // r.Context().Value("userID").(int)
+	userID, ok := getUserIDFromContext(r.Context())
 	if !ok {
 		writeError(w, "Пользователь не авторизован", http.StatusUnauthorized)
 		return
@@ -74,7 +74,7 @@ func (h *PostHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, ok := getQueryInt(r, "id")
+	id, ok := getPathInt(r, "id")
 	if !ok {
 		writeError(w, "Неверный формат данных", http.StatusBadRequest)
 		return
@@ -111,6 +111,16 @@ func getQueryInt(r *http.Request, name string) (int, bool) {
 	var value int
 	var err error
 	var strValue = ""
+
+	// Проверяем все параметры запроса
+	for key, values := range r.URL.Query() {
+		if key == name {
+			for _, value := range values {
+				strValue = value
+			}
+		}		
+	}
+
 
 	if strValue = r.URL.Query().Get(name); strValue != "" {
 		value, err = strconv.Atoi(strValue)
@@ -198,7 +208,11 @@ func (h *PostHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, "В контексте нет ID пользователя - userID", http.StatusUnauthorized)
 		return
 	}
-	postID, ok := getPathInt(r.URL.Path)
+	postID, ok := getPathInt(r, "id")
+	if !ok {
+		writeError(w, "Не удалось определить ID поста из URL - " + r.URL.Path, http.StatusBadRequest)
+		return
+	}
 
 	var reg model.PostUpdateRequest
 	if err := json.NewDecoder(r.Body).Decode(&reg); err != nil {
@@ -239,7 +253,7 @@ func (h *PostHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	postID, ok := getPathInt(r.URL.Path)
+	postID, ok := getPathInt(r, "id")
 	if !ok {
 		writeError(w, "Не удалось определить ID поста из URL - " + r.URL.Path, http.StatusBadRequest)
 		return
@@ -272,7 +286,7 @@ func (h *PostHandler) GetByAuthor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	authorID, ok := getPathInt(r.URL.Path)
+	authorID, ok := getPathInt(r, "id")
 	if !ok {
 		writeError(w, "Не удалось определить ID автора из URL - " + r.URL.Path, http.StatusBadRequest)
 		return
@@ -321,25 +335,16 @@ func extractIDFromPath(path, prefix string) string {
 	return path[len(prefix):]
 }
 
-func getPathInt(path string) (int, bool) {
-	var value int
-	var res   bool = false
+func getPathInt(r *http.Request, name string) (int, bool) {
 
-	var err error
-	var strValue string
-
-	index := strings.LastIndex(path, "/")
-	if index > -1 {
-		path = path[0:index]
-
-		index := strings.LastIndex(path, "/")
-		if index > -1 {
-			strValue = path[index + 1:]
-
-			value, err = strconv.Atoi(strValue)
-			res = (err != nil)
-		}
+	str := chi.URLParam(r, name)
+	if str == "" {
+		return 0, false
+	}
+	value, err := strconv.Atoi(str)
+	if err != nil {
+		return 0, false
 	}
 
-	return value, res
+	return value, true
 }

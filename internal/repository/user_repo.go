@@ -45,11 +45,11 @@ func (r *UserRepo) Create(ctx context.Context, user *model.User) error {
 	query := `
 		INSERT INTO users (username, email, password, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5)
-		RETURNING id
+		RETURNING id, created_at, updated_at
 	`
 	err := r.db.QueryRowContext(ctx, query,
 		user.Username, user.Email, user.Password, user.CreatedAt, user.UpdatedAt).
-		Scan(&user.ID)
+		Scan(&user.ID, &user.CreatedAt, &user.UpdatedAt)
 
 	if (err != nil){
 		return ErrUserExists

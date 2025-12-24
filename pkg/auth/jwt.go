@@ -3,6 +3,9 @@ package auth
 import (
 	"errors"
 	"time"
+	"fmt"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 )
 
 var (
@@ -17,6 +20,7 @@ type Claims struct {
 	Username string `json:"username"`
 	// TODO: Добавить стандартные JWT claims
 	// Подсказка: используйте jwt.RegisteredClaims или jwt.StandardClaims
+	jwt.RegisteredClaims
 }
 
 // JWTManager управляет созданием и валидацией JWT токенов
@@ -30,8 +34,13 @@ func NewJWTManager(secretKey string, ttlHours int) *JWTManager {
 	// TODO: Инициализировать JWTManager
 	// - Преобразовать secretKey в []byte
 	// - Преобразовать ttlHours в time.Duration
+	ttl := time.Duration(ttlHours) * time.Hour
 
-	return &JWTManager{}
+	jwt_manager := JWTManager{}
+	jwt_manager.secretKey = []byte(secretKey)
+	jwt_manager.ttl = ttl
+
+	return &jwt_manager
 }
 
 // GenerateToken создает новый JWT токен для пользователя
@@ -45,8 +54,28 @@ func (m *JWTManager) GenerateToken(userID int, email, username string) (string, 
 	// 5. Вернуть подписанную строку токена и время истечения
 	//
 	// Подсказка: используйте библиотеку github.com/golang-jwt/jwt/v5
+	claims := Claims{
+		UserID: userID,
+		Email: email,
+		Username: username,
+	}
 
-	return "", time.Time{}, errors.New("not implemented")
+	claims.RegisteredClaims = jwt.RegisteredClaims{
+		ID: uuid.New().String(),
+		Subject: string(userID),
+		IssuedAt: jwt.NewNumericDate(time.Now()),
+		NotBefore: jwt.NewNumericDate(time.Now()),
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(m.ttl)),
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)     // SigningMethodHS256
+	tokenString, err := token.SignedString(m.secretKey)
+
+	if err != nil {
+		return "",  time.Time{}, fmt.Errorf("failed to sign token: %w", err)
+	}
+
+	return tokenString, time.Now(), nil
 }
 
 // ValidateToken проверяет и парсит JWT токен
@@ -63,7 +92,35 @@ func (m *JWTManager) ValidateToken(tokenString string) (*Claims, error) {
 	// - Истекший токен -> ErrExpiredToken
 	// - Другие ошибки -> ErrInvalidToken
 
-	return nil, errors.New("not implemented")
+	claims := &Claims{}
+
+	// Парсим токен с проверкой подписи
+	token, err := jwt.ParseWithClaims(tokenString, &Claims{},
+	func(token *jwt.Token) (interface{}, error) {
+
+		// проверяем алгоритм
+		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, ErrInvalidToken
+		}
+
+		return m.secretKey, nil
+	})
+
+	if err != nil {
+		return nil, err
+	}
+
+	claims, ok := token.Claims.(*Claims)
+	if !ok || !token.Valid {
+		return nil, ErrInvalidToken
+	}
+
+	// Проверяем время жизни
+	if claims.ExpiresAt != nil && time.Now().After(claims.ExpiresAt.Time) {
+		return nil, ErrExpiredToken
+	}	
+
+	return claims, nil
 }
 
 // RefreshToken обновляет существующий токен (опциональное задание)

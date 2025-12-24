@@ -194,6 +194,38 @@ curl -X POST http://localhost:8080/api/posts \
   -H "Authorization: Bearer YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"title":"My Post","content":"Post content"}'
+
+# Редактирование поста (с токеном)
+curl -X PUT http://localhost:8080/api/posts/{id} \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -d "{\"title\": \"Пост 1 new\", \"content\":  \"Контент 1 new\"}"
+
+# Удаление поста
+curl -X DELETE http://localhost:8080/api/posts/{id} \
+  -H "Authorization: Bearer YOUR_TOKEN "
+
+# Создание комментария (с токеном)
+curl -X POST http://localhost:8080/api/posts/{id}/comments \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -d "{\"content\": \"Комментарий 1\"}"
+
+# Редактирование комментария (с токеном)
+curl -X PUT http://localhost:8080/api/comments/1 \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -d "{\"content\": \"Комментарий 1 new\"}"
+
+# Просмотр всех постов
+curl -X GET "http://localhost:8080/api/posts?limit={limit}&offset={offset}"
+
+# Просмотр одного поста
+curl -X GET http://localhost:8080/api/posts/{id}
+
+# Просмотр всех комментариев к посту
+curl -X GET "http://localhost:8080/api/posts/{id}/comments?limit={limit}&offset={offset}"
+
 ```
 
 ## Где искать подсказки

@@ -81,7 +81,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 	token, err := h.userService.Login(r.Context(), &reg)
 	if err != nil {
-		if err == service.ErrInvalidCredentials {
+			if err == service.ErrInvalidCredentials {
 			writeError(w, err.Error(), http.StatusUnauthorized)
 			return
 		}

@@ -63,12 +63,13 @@ func (r *CommentRepo) GetByID(ctx context.Context, id int) (*model.Comment, erro
 		WHERE id = $1
 	`
 
-	var comment *model.Comment
+	var comment model.Comment
 	// TODO: Выполнить запрос и просканировать результат
 	err := r.db.QueryRowContext(ctx, query, id).Scan(
 	    &comment.ID, &comment.Content, &comment.PostID,
 	    &comment.AuthorID, &comment.CreatedAt, &comment.UpdatedAt,
 	)
+
 	if err != nil {
 	    if err == sql.ErrNoRows {
 	        return nil, ErrCommentNotFound
@@ -76,7 +77,7 @@ func (r *CommentRepo) GetByID(ctx context.Context, id int) (*model.Comment, erro
 	    return nil, fmt.Errorf("failed to get comment: %w", err)
 	}
 
-	return comment, err
+	return &comment, err
 }
 
 // GetByPostID получает комментарии к посту с пагинацией
@@ -151,8 +152,6 @@ func (r *CommentRepo) Update(ctx context.Context, comment *model.Comment) error 
 		SET content = $1, updated_at = $2
 		WHERE id = $3
 	`
-
-	comment.UpdatedAt = time.Now()
 
 	result, err := r.db.ExecContext(ctx, query,
 		comment.Content, comment.UpdatedAt,

@@ -38,6 +38,12 @@ func (h *CommentHandler) Create(w http.ResponseWriter, r *http.Request) {
 	    return
 	}
 
+	postID, ok := getPathInt(r, "id")
+	if !ok {
+		writeError(w, "Не удалось определить ID поста из URL - " + r.URL.Path, http.StatusBadRequest)
+		return
+	}
+
 	// 3. Декодировать тело запроса
 	var req model.CommentCreateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -46,7 +52,7 @@ func (h *CommentHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 4. Создать комментарий через сервис
-	comment, err := h.commentService.Create(r.Context(), userID, &req)
+	comment, err := h.commentService.Create(r.Context(), postID, userID, &req)
 	if err != nil {
 		switch err {
 		case service.ErrPostNotExists:
@@ -117,12 +123,8 @@ func (h *CommentHandler) GetByPost(w http.ResponseWriter, r *http.Request) {
 
 	// 2. Извлечь ID поста из URL
 	// URL вида: /api/posts/123/comments
-	// Нужно извлечь "123"
 
-	// Пример парсинга:
-	// - убрать префикс "/api/posts/"
-	// - взять часть до "/comments"
-	postID, ok := getPathInt(r.URL.Path)
+	postID, ok := getPathInt(r, "id")
 	if !ok {
 		writeError(w, "Invalid post ID - " + r.URL.Path, http.StatusBadRequest)
 		return
@@ -194,10 +196,9 @@ func (h *CommentHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 3. Извлечь ID комментария из URL
-	idStr := extractIDFromPath(r.URL.Path, "/api/comments/")
-	id, err := strconv.Atoi(idStr)
-	if err != nil {
-		writeError(w, "Invalid comment ID", http.StatusBadRequest)
+	commID, ok := getPathInt(r, "id")
+	if !ok {
+		writeError(w, "Не удалось определить ID комменария из URL - " + r.URL.Path, http.StatusBadRequest)
 		return
 	}
 
@@ -207,9 +208,21 @@ func (h *CommentHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
+/*
+	// Проверяем, что комментарий существует и что пользователь его хозяин
+	comment, err := h.commentService.GetByID(r.Context(), commID)
+	if err != nil {
+		writeError(w, "Комментарий не существует", http.StatusBadRequest)
+		return
+	}
 
+	if comment.AuthorID != userID {
+		writeError(w, "Пользователь не является автором комментария", http.StatusBadRequest)
+		return
+	}
+*/
 	// 5. Обновить комментарий через сервис
-	comment, err := h.commentService.Update(r.Context(), id, userID, &req)
+	comment, err := h.commentService.Update(r.Context(), commID, userID, &req)
 	if err != nil {
 		switch err {
 		case service.ErrCommentNotFound:

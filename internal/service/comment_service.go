@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 var (
@@ -31,7 +32,7 @@ func NewCommentService(
 	}
 }
 
-func (s *CommentService) Create(ctx context.Context, userID int, req *model.CommentCreateRequest) (*model.Comment, error) {
+func (s *CommentService) Create(ctx context.Context, postID, userID int, req *model.CommentCreateRequest) (*model.Comment, error) {
 	// TODO: Создать новый комментарий
 	// Шаги:
 	// 1. Валидация данных (content не пустой и <= 1000 символов)
@@ -41,7 +42,27 @@ func (s *CommentService) Create(ctx context.Context, userID int, req *model.Comm
 	// 5. Опционально: обогатить ответ информацией об авторе
 	// 6. Вернуть созданный комментарий
 
-	return nil, fmt.Errorf("not implemented")
+	// Валидация данных
+	if err := validateCommentCreateRequest(req); err != nil {
+		return nil, fmt.Errorf("Валидация данных не пройдена: " + err.Error())
+	}
+
+	if _, err := s.postRepo.GetByID(ctx, postID); err != nil {
+		return nil, fmt.Errorf("Error in postRepo.GetByID: " + err.Error())
+	}
+
+	comm := model.Comment{
+		PostID: postID,
+		Content: req.Content,
+		AuthorID: userID,
+	}
+
+	// Сохранить комментарий через репозиторий
+	if err := s.commentRepo.Create(ctx, &comm); err != nil {
+		return nil, fmt.Errorf("Error in commentRepo.Create: " + err.Error())
+	}
+
+	return &comm, nil
 }
 
 func (s *CommentService) GetByID(ctx context.Context, id int) (*model.Comment, error) {
@@ -51,7 +72,12 @@ func (s *CommentService) GetByID(ctx context.Context, id int) (*model.Comment, e
 	// 2. Опционально: добавить информацию об авторе
 	// 3. Вернуть результат или ErrCommentNotFound
 
-	return nil, fmt.Errorf("not implemented")
+	comm, err := s.commentRepo.GetByID(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("Error in commentRepo.GetByID: " + err.Error())
+	}
+
+	return comm, nil	
 }
 
 func (s *CommentService) GetByPost(ctx context.Context, postID int, limit, offset int) ([]*model.Comment, int, error) {
@@ -64,7 +90,29 @@ func (s *CommentService) GetByPost(ctx context.Context, postID int, limit, offse
 	// 5. Опционально: обогатить данные информацией об авторах
 	// 6. Вернуть комментарии и общее количество
 
-	return nil, 0, fmt.Errorf("not implemented")
+	if limit <= 0 {
+		limit = 10
+	}	
+	if limit > 100 {
+		limit = 100
+	}
+
+	if offset < 0 {
+		return nil, 0, fmt.Errorf("Error offset value: %d", offset)
+	}	
+
+
+	comms, err := s.commentRepo.GetByPostID(ctx, postID, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("Error in commentRepo.GetByPostID: " + err.Error())
+	}
+
+	count, err := s.commentRepo.GetCountByPostID(ctx, postID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("Error in commentRepo.GetTotalCount: " + err.Error())
+	}
+
+	return comms, count, nil
 }
 
 func (s *CommentService) Update(ctx context.Context, id int, userID int, req *model.CommentUpdateRequest) (*model.Comment, error) {
@@ -78,7 +126,27 @@ func (s *CommentService) Update(ctx context.Context, id int, userID int, req *mo
 	// 6. Опционально: добавить информацию об авторе
 	// 7. Вернуть обновленный комментарий
 
-	return nil, fmt.Errorf("not implemented")
+	comm, err := s.commentRepo.GetByID(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("Error in commentRepo.GetByID: " + err.Error())
+	}
+
+	if comm.AuthorID != userID {
+		return nil, ErrForbidden
+	}
+
+	if err := validateCommentUpdateRequest(req); err != nil {
+		return nil, fmt.Errorf("Data no correct: " + err.Error())
+	}
+
+	comm.Content = req.Content
+	comm.UpdatedAt = time.Now()
+
+	if err = s.commentRepo.Update(ctx, comm); err != nil {
+		return nil, fmt.Errorf("Error in commentRepo.Update: " + err.Error())
+	}
+
+	return comm, nil
 }
 
 func (s *CommentService) Delete(ctx context.Context, id int, userID int) error {
@@ -89,7 +157,20 @@ func (s *CommentService) Delete(ctx context.Context, id int, userID int) error {
 	// 3. Удалить через репозиторий
 	// 4. Вернуть соответствующую ошибку при неудаче
 
-	return fmt.Errorf("not implemented")
+	comm, err := s.commentRepo.GetByID(ctx, id)
+	if err != nil {
+		return fmt.Errorf("Error in commentRepo.GetByID: " + err.Error())
+	}
+
+	if comm.AuthorID != userID {
+		return ErrForbidden
+	}
+
+	if err = s.commentRepo.Delete(ctx, id); err != nil {
+		return fmt.Errorf("Error in commentRepo.Delete: " + err.Error())
+	}
+
+	return nil
 }
 
 func (s *CommentService) GetByAuthor(ctx context.Context, authorID int, limit, offset int) ([]*model.Comment, int, error) {
@@ -107,6 +188,13 @@ func (s *CommentService) GetByAuthor(ctx context.Context, authorID int, limit, o
 // validateCommentCreateRequest проверяет корректность данных для создания комментария
 func validateCommentCreateRequest(req *model.CommentCreateRequest) error {
 	// TODO: Реализовать валидацию content и PostID
+	if req.Content == "" {
+		return fmt.Errorf("Content is required")
+	}
+
+	if len(req.Content) > 1000 {
+		return fmt.Errorf("Title must be at least 1000 characters long")
+	}
 
 	return nil
 }
@@ -114,6 +202,13 @@ func validateCommentCreateRequest(req *model.CommentCreateRequest) error {
 // validateCommentUpdateRequest проверяет корректность данных для обновления комментария
 func validateCommentUpdateRequest(req *model.CommentUpdateRequest) error {
 	// TODO: Реализовать валидацию content
+	if req.Content == "" {
+		return fmt.Errorf("Content is required")
+	}
+
+	if len(req.Content) > 1000 {
+		return fmt.Errorf("Title must be at least 1000 characters long")
+	}
 
 	return nil
 }

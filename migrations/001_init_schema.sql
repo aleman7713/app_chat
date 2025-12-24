@@ -53,7 +53,7 @@ END $$;
 
 
 create table if not exists comments (
-   id                   INT4                 not null,
+   id                   serial               not null,
    content              text                 not null,
    post_id              integer              not null,
    author_id            integer              not null,

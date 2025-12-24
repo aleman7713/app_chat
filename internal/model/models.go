@@ -55,20 +55,16 @@ type PostCreateRequest struct {
 
 // PostUpdateRequest представляет запрос на обновление поста
 type PostUpdateRequest struct {
-	ID      int    `json:"id" validate:"required"` // добавил
 	Title   string `json:"title" validate:"required,min=1,max=200"`
 	Content string `json:"content" validate:"required,min=1"`
 }
 
 // CommentCreateRequest представляет запрос на создание комментария
 type CommentCreateRequest struct {
-	PostID  int    `json:"post_id" validate:"required"` // добавил
 	Content string `json:"content" validate:"required,min=1,max=1000"`
 }
 
 type CommentUpdateRequest struct {
-	ID      int    `json:"id" validate:"required"` // добавил
-	PostID  int    `json:"post_id" validate:"required"` // добавил
 	Content string `json:"content" validate:"required,min=1,max=1000"`
 }
 

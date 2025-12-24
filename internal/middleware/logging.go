@@ -4,6 +4,9 @@ import (
 	"log"
 	"net/http"
 	"time"
+	"github.com/google/uuid"
+	"context"
+	"strings"
 )
 
 // LoggingMiddleware provides request logging, CORS, recovery and other utility middleware
@@ -28,8 +31,14 @@ func (m *LoggingMiddleware) Logger(next http.HandlerFunc) http.HandlerFunc {
 		// 3. Вызвать следующий handler с wrapped writer
 		// 4. После выполнения залогировать: метод, путь, IP, статус, время выполнения
 
-		// Временная реализация
-		next(w, r)
+		time_start := time.Now()
+		w2 := newResponseWriter(w)
+
+		next.ServeHTTP(w2, r)    // next(w2, r)
+		duration := time.Now().Sub(time_start)
+
+		m.logger.Printf("Call:  %s  %s  %s  Result:  %d  время выполнения  %s \n", 
+		r.Method, r.URL.Path, r.RemoteAddr, w2.statusCode, duration)
 	}
 }
 
@@ -44,8 +53,14 @@ func (m *LoggingMiddleware) Recovery(next http.HandlerFunc) http.HandlerFunc {
 		// 4. Вернуть клиенту 500 Internal Server Error
 		// 5. Вызвать следующий handler
 
-		// Временная реализация
-		next(w, r)
+		defer func() {
+			if re := recover(); re != nil {
+				m.logger.Printf("Паника при вызове метода:  %s  %s   Panic: %v", r.Method, r.URL.Path, re)
+				http.Error(w, "Panic", http.StatusInternalServerError)
+			}
+		}()
+
+		next.ServeHTTP(w, r)    // next(w, r)
 	}
 }
 
@@ -58,8 +73,7 @@ func (m *LoggingMiddleware) CORS(next http.HandlerFunc) http.HandlerFunc {
 		// 2. Обработать preflight запросы (OPTIONS метод) - вернуть 204
 		// 3. Для остальных методов вызвать следующий handler
 
-		// Временная реализация
-		next(w, r)
+		next.ServeHTTP(w, r)    // next(w, r)
 	}
 }
 
@@ -74,8 +88,18 @@ func (m *LoggingMiddleware) RequestID(next http.HandlerFunc) http.HandlerFunc {
 		// 4. Залогировать запрос с Request ID
 		// 5. Вызвать следующий handler
 
-		// Временная реализация
-		next(w, r)
+		request_id := uuid.New().String()
+		
+		// Добавить ID в контекст запроса для использования в логах
+		ctx := context.WithValue(r.Context(), "request_id", request_id)
+		// Добавить ID в заголовок ответа X-Request-ID
+		w.Header().Set("X-Request-ID", request_id)
+
+		// Залогировать запрос с Request ID
+		m.logger.Printf("Обработка запроса:  %s", request_id)
+
+		// Передать управление следующему handler
+		next.ServeHTTP(w, r.WithContext(ctx))    // next(w, r.WithContext(ctx))
 	}
 }
 
@@ -104,8 +128,8 @@ func (m *LoggingMiddleware) RateLimiter(maxRequests int, window time.Duration) f
 func (m *LoggingMiddleware) ContentTypeJSON(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// TODO: Установить Content-Type: application/json для всех ответов
+		w.Header().Set("Content-Type", "application/json")
 
-		// Временная реализация
 		next(w, r)
 	}
 }
@@ -115,8 +139,20 @@ func getClientIP(r *http.Request) string {
 	// TODO: Извлечь реальный IP адрес клиента
 	// Проверить заголовки: X-Forwarded-For, X-Real-IP, затем RemoteAddr
 	// Учесть что X-Forwarded-For может содержать несколько IP
+	result := r.RemoteAddr
 
-	return r.RemoteAddr
+	str_id, ok := r.Context().Value("userID").(string)
+	if ok {
+		arr := strings.Split(str_id, ",")
+		result = arr[0]
+	} else {
+		str_id, ok = r.Context().Value("X-Real-IP").(string)
+		if ok {
+			result = str_id
+		}
+	}
+
+	return result
 }
 
 // responseWriter обертка для захвата статус кода
